@@ -46,7 +46,7 @@ CREATE TABLE detalle_Pedido (
   id_pedido INT,
   id_libro INT,
   cantidad INT,
-  total INT NOT NULL,
+  total DECIMAL (10,2) NOT NULL,
   FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido),
   FOREIGN KEY (id_libro) REFERENCES libro(id_libro)
 );
@@ -94,7 +94,6 @@ CREATE TABLE historial_precio_libro (
 -- ==================================================
 -- ------------- VISTAS -----------------------------
 -- ==================================================
-
 -- vw pedidos completos
 
 CREATE VIEW vw_vista_pedidos_completos AS
@@ -127,7 +126,7 @@ JOIN detalle_pedido d ON p.id_pedido = d.id_pedido
 GROUP BY c.id_cliente
 ORDER BY total_gastado DESC;
 
--- SELECT * FROM vw_resumen_ventas;
+ -- SELECT * FROM vw_resumen_ventas;
 
 -- vw libros mas vendidos
 CREATE VIEW vw_libros_mas_vendidos AS
@@ -143,6 +142,45 @@ GROUP BY l.id_libro
 ORDER BY unidades_vendidas DESC;
 
 -- SELECT * FROM vw_libros_mas_vendidos;
+
+-- Frecuencia de compra de clientes
+CREATE OR REPLACE VIEW vw_frecuencia_compras AS
+SELECT 
+    c.id_cliente,
+    CONCAT(c.nombre, ' ', c.apellido) AS cliente,
+    COUNT(DISTINCT p.id_pedido) AS total_pedidos,
+    MIN(p.fecha) AS primera_compra,
+    MAX(p.fecha) AS ultima_compra,
+    DATEDIFF(MAX(p.fecha), MIN(p.fecha)) AS dias_entre_primera_y_ultima,
+    ROUND(
+        DATEDIFF(MAX(p.fecha), MIN(p.fecha)) / NULLIF(COUNT(DISTINCT p.id_pedido) - 1, 0),
+        1
+    ) AS promedio_dias_entre_pedidos
+FROM cliente c
+JOIN pedido p ON c.id_cliente = p.id_cliente
+JOIN detalle_pedido dp ON p.id_pedido = dp.id_pedido
+GROUP BY c.id_cliente, c.nombre, c.apellido
+ORDER BY promedio_dias_entre_pedidos ASC;
+
+
+ -- SELECT * FROM vw_frecuencia_compras;
+
+-- 	Ventas mes a mes  
+
+CREATE OR REPLACE VIEW vw_ventas_mensuales AS
+SELECT 
+    YEAR(p.fecha) AS anio,
+    MONTH(p.fecha) AS mes,
+    DATE_FORMAT(p.fecha, '%M %Y') AS periodo,
+    COUNT(DISTINCT p.id_pedido) AS cantidad_pedidos,
+    SUM(dp.cantidad) AS unidades_vendidas,
+    SUM(dp.total) AS total_recaudado
+FROM pedido p
+JOIN detalle_pedido dp ON p.id_pedido = dp.id_pedido
+GROUP BY YEAR(p.fecha), MONTH(p.fecha), DATE_FORMAT(p.fecha, '%M %Y')
+ORDER BY anio DESC, mes DESC;
+
+-- SELECT * FROM vw_ventas_mensuales;
 
 -- ==================================================
 -- ------------- FUNCIONES --------------------------
@@ -272,12 +310,39 @@ END$$
 
 DELIMITER ;
 
--- CALL sp_ingresar_stock(1, 10);
+-- CALL sp_ingresar_stock(21, 10);
 
 -- SELECT * FROM stock WHERE id_libro = 1;
 -- SELECT * FROM historial_stock;
 
--- PROX. procedimiento para ingresar nuevos libros con su respectivo autor
+
+-- Ingresar libros nuevos de autores ya existentes, para agregar stock usar el SP de arriba =)
+
+DELIMITER $$
+
+CREATE PROCEDURE sp_agregar_libro(
+    IN p_titulo VARCHAR(200),
+    IN p_precio DECIMAL(10,2),
+    IN p_id_autor INT
+)
+BEGIN
+    IF EXISTS (SELECT 1 FROM autor WHERE id_autor = p_id_autor) THEN
+        INSERT INTO libro(titulo, precio, id_autor)
+        VALUES (p_titulo, p_precio, p_id_autor);
+        
+        INSERT INTO stock(id_libro, cantidad_stock)
+        VALUES (LAST_INSERT_ID(), 0);
+        
+    ELSE
+        SIGNAL SQLSTATE '45000' 
+        SET MESSAGE_TEXT = 'El autor no existe. No se puede agregar el libro.';
+    END IF;
+END$$
+
+DELIMITER ;
+
+-- CALL sp_agregar_libro('Poesia completa', 18300.00, 7);
+
 
 DELIMITER $$
 
